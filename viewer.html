@@ -1,0 +1,88 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visualizador Remoto</title>
+<style>
+body {
+  margin: 0;
+  padding: 20px;
+  background: #0f1220;
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+}
+input, button {
+  padding: 12px;
+  margin: 8px;
+  border-radius: 8px;
+  border: none;
+}
+button {
+  background: #5b6cff;
+  color: white;
+}
+img {
+  width: 100%;
+  max-width: 900px;
+  margin-top: 20px;
+}
+</style>
+</head>
+<body>
+
+<h2>Controle Remoto</h2>
+<p>Conectar ao aparelho</p>
+
+<input id="code" maxlength="6" placeholder="Código de 6 dígitos">
+<button id="connect">Conectar</button>
+
+<p id="status">Aguardando conexão...</p>
+<img id="screen" alt="Tela compartilhada">
+
+<script>
+const status = document.getElementById('status');
+const screen = document.getElementById('screen');
+
+document.getElementById('connect').onclick = () => {
+  const code = document.getElementById('code').value.trim();
+
+  if (!/^\d{6}$/.test(code)) {
+    status.textContent = 'Código inválido';
+    return;
+  }
+
+  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(protocol + '//' + location.host);
+
+  ws.onopen = () => {
+    ws.send(JSON.stringify({type: 'join', code}));
+  };
+
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+
+    if (msg.type === 'joined') {
+      status.textContent = 'Conectado. Aguardando tela...';
+    }
+
+    if (msg.type === 'frame') {
+      screen.src = 'data:image/jpeg;base64,' + msg.data;
+      status.textContent = 'Recebendo tela';
+    }
+
+    if (msg.type === 'error') {
+      status.textContent = msg.msg;
+    }
+  };
+
+  ws.onclose = () => {
+    status.textContent = 'Conexão encerrada';
+  };
+};
+</script>
+
+</body>
+</html>
