@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle Remoto — Assistir</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="card" id="joinView">
+  <h1>Assistir ao PC</h1>
+  <p class="sub">Digite o código de 6 dígitos que aparece no PC.</p>
+  <input id="codeInput" maxlength="6" inputmode="numeric" placeholder="000000">
+  <button id="joinBtn">Conectar</button>
+  <p class="status" id="status"></p>
+  <p class="hint">O PC precisa ter o site aberto em <b>/host</b> e o código na tela.</p>
+</div>
+
+<div class="screen" id="screenView" style="display:none">
+  <div class="bar">
+    <button class="ghost" id="backBtn">Sair</button>
+  </div>
+  <img id="screen" alt="tela do PC">
+</div>
+
+<script src="/app.js"></script>
+<script>
+  const joinView = document.getElementById('joinView');
+  const screenView = document.getElementById('screenView');
+  const codeInput = document.getElementById('codeInput');
+  const joinBtn = document.getElementById('joinBtn');
+  const statusEl = document.getElementById('status');
+  const screenEl = document.getElementById('screen');
+
+  let ws = null;
+
+  function setStatus(t, err) {
+    statusEl.textContent = t || '';
+    statusEl.className = 'status' + (err ? ' err' : '');
+  }
+
+  function connect(code) {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(proto + '://' + location.host);
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: 'room', code }));
+    };
+
+    ws.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (e) { return; }
+
+      if (msg.type === 'room') {
+        currentCode = msg.code;
+        joinView.style.display = 'none';
+        screenView.style.display = 'block';
+      }
+
+      if (msg.type === 'frame') {
+        screenEl.src = 'data:image/jpeg;base64,' + msg.data;
+      }
+    };
+
+    ws.onclose = () => setStatus('Desconectado.', true);
+  }
+
+  let currentCode = '';
+
+  joinBtn.onclick = () => {
+    const code = codeInput.value.trim();
+    if (code.length !== 6) { setStatus('Código deve ter 6 dígitos.', true); return; }
+    setStatus('Conectando...');
+    connect(code);
+  };
+
+  codeInput.addEventListener('input', () => {
+    codeInput.value = codeInput.value.replace(/\D/g, '');
+  });
+
+  document.getElementById('backBtn').onclick = () => location.reload();
+</script>
+</body>
+</html>
