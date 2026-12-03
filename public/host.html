@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle Remoto — PC</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, sans-serif;
+    background: #0f1220;
+    color: #e8eaf6;
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+  }
+  aside {
+    width: 260px;
+    background: #191d33;
+    border-right: 1px solid #2a2f4d;
+    padding: 18px;
+    overflow-y: auto;
+  }
+  main { flex: 1; display: flex; flex-direction: column; }
+  #share { width: 100%; border-radius: 8px; }
+  .box {
+    background: #0f1220;
+    border: 1px solid #2a2f4d;
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 14px;
+    font-size: .85rem;
+    color: #9aa0c3;
+    text-align: center;
+  }
+  .box b { display: block; font-size: 1.3rem; color: #7fe0a0; margin-bottom: 6px; }
+  .box .link { color: #5b6cff; word-break: break-all; }
+  h2 { font-size: 1rem; margin-bottom: 10px; }
+  label { font-size: .78rem; color: #9aa0c3; display: block; margin: 10px 0 4px; }
+  input, select {
+    width: 100%;
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid #2a2f4d;
+    background: #0f1220;
+    color: #e8eaf6;
+    font-size: .85rem;
+  }
+  button {
+    width: 100%;
+    padding: 8px;
+    margin-top: 10px;
+    border: none;
+    border-radius: 8px;
+    background: #5b6cff;
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.ghost { background: transparent; border: 1px solid #2a2f4d; color: #9aa0c3; }
+  button:disabled { opacity: .45; }
+  .status { font-size: .8rem; margin-top: 10px; min-height: 18px; color: #7fe0a0; }
+  .status.err { color: #ff7b7b; }
+  .stage {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    position: relative;
+  }
+  .stage canvas {
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 10px;
+    border: 1px solid #2a2f4d;
+  }
+  .stage .ph {
+    color: #3d4470;
+    font-size: .95rem;
+  }
+</style>
+</head>
+<body>
+<aside>
+  <h2>Controle Remoto</h2>
+
+  <div class="box">
+    Código
+    <b id="code">------</b>
+    <span id="linkBox"></span>
+  </div>
+
+  <label>Entrar num código</label>
+  <input id="joinCode" maxlength="6" placeholder="000000">
+  <button id="joinBtn">Entrar</button>
+
+  <label>Compartilhar a tela</label>
+  <button id="shareBtn">Compartilhar</button>
+  <button class="ghost" id="stopBtn" disabled>Parar</button>
+
+  <div class="status" id="status">Compartilhe a tela para começar.</div>
+</aside>
+
+<main>
+  <div class="stage" id="stage">
+    <span class="ph">Nenhuma tela compartilhada ainda</span>
+  </div>
+</main>
+
+<script src="/app.js"></script>
+<script>
+  const codeEl = document.getElementById('code');
+  const linkBox = document.getElementById('linkBox');
+  const statusEl = document.getElementById('status');
+  const shareBtn = document.getElementById('shareBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const joinBtn = document.getElementById('joinBtn');
+  const joinCode = document.getElementById('joinCode');
+  const stage = document.getElementById('stage');
+
+  let ws = null, stream = null, interval = null, code = '';
+
+  function setStatus(t, err) {
+    statusEl.textContent = t || '';
+    statusEl.className = 'status' + (err ? ' err' : '');
+  }
+
+  // cria a sala ao carregar
+  function init() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(proto + '://' + location.host);
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'room' }));
+    ws.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      if (msg.type === 'room') {
+        code = msg.code;
+        codeEl.textContent = code;
+        const url = location.origin + '/viewer';
+        linkBox.innerHTML = '<span class="link">' + url + '</span><br>código <b>' + code + '</b>';
+        setStatus('Tudo pronto. Agora compartilhe a tela.');
+      }
+      if (msg.type === 'viewer-gone') setStatus('Celular desconectou.', true);
+      if (msg.type === 'error') setStatus(msg.msg, true);
+    };
+    ws.onclose = () => setStatus('Conexão caiu.', true);
+  }
+
+  init();
+
+  // ---- captura de tela ----
+  async function startShare() {
+    if (stream) return;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: 15 },
+        audio: false
+      });
+    } catch (e) {
+      setStatus('Compartilhamento cancelado.', true);
+      return;
+    }
+
+    const video = document.createElement('video');
+    video.srcObject = stream;
+    await video.play();
+
+    const canvas = document.createElement('canvas');
+    stage.innerHTML = '';
+    stage.appendChild(canvas);
+
+    // espera o vídeo ter dimensões
+    await new Promise(r => setTimeout(r, 300));
+
+    const W = 1280;
+    const H = Math.round(W * video.videoHeight / video.videoWidth) || 720;
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    shareBtn.disabled = true;
+    stopBtn.disabled = false;
+    setStatus('Tela sendo compartilhada.');
+
+    // marca o host no servidor via websocket (o próprio server já nos pôs como viewer)
+    ws.send(JSON.stringify({ type: 'join-by-code', code }));
+
+    interval = setInterval(() => {
+      ctx.drawImage(video, 0, 0, W, H);
+      const img = canvas.toDataURL('image/jpeg', 0.55).split(',')[1];
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'frame', data: img }));
+      }
+    }, 150);
+
+    stream.getVideoTracks()[0].onended = stopShare;
+  }
+
+  function stopShare() {
+    if (interval) { clearInterval(interval); interval = null; }
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    shareBtn.disabled = false;
+    stopBtn.disabled = true;
+    setStatus('Compartilhamento parado.');
+    stage.innerHTML = '<span class="ph">Nenhuma tela compartilhada</span>';
+  }
+
+  shareBtn.onclick = startShare;
+  stopBtn.onclick = stopShare;
+
+  // entrar em outro código
+  joinBtn.onclick = () => {
+    const c = joinCode.value.trim();
+    if (c.length !== 6) { setStatus('Código inválido.', true); return; }
+    ws.send(JSON.stringify({ type: 'join', code: c }));
+    setStatus('Entrou como host no código ' + c + '.');
+  };
+
+  joinCode.addEventListener('input', () => {
+    joinCode.value = joinCode.value.replace(/\D/g, '');
+  });
+</script>
+</body>
+</html>
